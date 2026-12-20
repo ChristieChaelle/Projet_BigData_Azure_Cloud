@@ -1,4 +1,16 @@
+# =====================================================
+# RISK BANKING - PAGE D'ACCUEIL
+# =====================================================
+# Présentation de l'application de scoring bancaire.
+# Navigation vers les modules de prédiction et d'analyse.
+# Vérification de la disponibilité du backend Flask.
+# Présentation de l'architecture technique du projet.
+# =====================================================
+
 import streamlit as st
+import requests
+import os
+from dotenv import load_dotenv
 
 st.set_page_config(
     page_title="Accueil",
@@ -7,6 +19,38 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
+# =====================================================
+# VARIABLES D'ENVIRONNEMENT
+# =====================================================
+
+load_dotenv()
+
+API_BASE_URL = os.getenv(
+    "FLASK_API_URL",
+    "http://127.0.0.1:5000"
+).rstrip("/")
+
+# =====================================================
+# VÉRIFICATION DE LA DISPONIBILITÉ DU BACKEND
+# =====================================================
+
+def check_api_health() -> bool:
+    """Vérifie si le backend Flask est disponible."""
+
+    try:
+        response = requests.get(
+            f"{API_BASE_URL}/health",
+            timeout=3
+        )
+
+        return (
+            response.status_code == 200
+            and response.json().get("status") == "healthy"
+        )
+
+    except (requests.RequestException, ValueError):
+        return False
+    
 # =====================================================
 # 3️⃣ STYLE CSS PROFESSIONNEL
 # =====================================================
@@ -53,21 +97,136 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-st.info("💡 Bienvenue dans notre application de scoring bancaire !")
+# =====================================================
+# IDENTITÉ VISUELLE - BARRE LATÉRALE
+# =====================================================
 
-st.sidebar.markdown('<div class="rb-logo-circle">RB</div>', unsafe_allow_html=True)
-st.sidebar.markdown("<h2 style='text-align:center; color:#1E4A8E; margin-top:0;'>Risk Banking</h2>", unsafe_allow_html=True)
-
-st.markdown(
-    f"""
-    Cette application permet de :
-    </br>
-    📅 Visualiser et analyser les données bancaires 
-    </br>
-    📝 Évaluer le scoring des clients.
-    </br>
-    📊 Explorer les statistiques et dashboards interactifs.
-""", unsafe_allow_html=True
+st.sidebar.markdown(
+    '<div class="rb-logo-circle">RB</div>',
+    unsafe_allow_html=True
 )
 
+st.sidebar.markdown(
+    "<h2 style='text-align:center; color:#1E4A8E; margin-top:0;'>"
+    "Risk Banking</h2>",
+    unsafe_allow_html=True
+)
 
+# =====================================================
+# ÉTAT DU BACKEND
+# =====================================================
+
+st.sidebar.divider()
+
+st.sidebar.subheader("État du système")
+
+if check_api_health():
+    st.sidebar.success("API Flask disponible")
+else:
+    st.sidebar.error("API Flask indisponible")
+
+st.sidebar.caption("Databricks Serverless")
+
+st.sidebar.button("Actualiser l'état")
+
+# =====================================================
+# PRÉSENTATION DE L'APPLICATION
+# =====================================================
+
+st.title("🏦 Risk Banking")
+
+st.subheader("Assistant intelligent de scoring bancaire")
+
+st.info(
+    "💡 Bienvenue dans notre application d'analyse "
+    "du risque de crédit."
+)
+
+st.markdown("""
+Cette application permet d'accompagner les conseillers
+bancaires dans l'analyse des profils clients et
+l'évaluation du risque de défaut de paiement.
+
+Elle s'appuie sur le Big Data, le Machine Learning
+et les technologies Cloud.
+""")
+
+# =====================================================
+# MODULES DE L'APPLICATION
+# =====================================================
+
+st.divider()
+
+st.subheader("Fonctionnalités principales")
+
+col1, col2 = st.columns(2)
+
+with col1:
+    with st.container(border=True):
+        st.subheader("👤 Prédiction client")
+
+        st.write(
+            "Consulter le profil d'un client et évaluer "
+            "son score de risque de défaut de paiement."
+        )
+
+        st.page_link(
+            "pages/1_client_prediction.py",
+            label="Accéder aux prédictions",
+            icon="📝"
+        )
+
+with col2:
+    with st.container(border=True):
+        st.subheader("📊 Analyse de données")
+
+        st.write(
+            "Explorer les données bancaires à travers "
+            "huit analyses graphiques interactives."
+        )
+
+        st.page_link(
+            "pages/2_data_analysis.py",
+            label="Accéder aux analyses",
+            icon="📈"
+        )
+
+# =====================================================
+# ARCHITECTURE TECHNIQUE
+# =====================================================
+
+st.divider()
+
+st.subheader("Architecture technique")
+
+st.write(
+    "L'application repose sur une architecture "
+    "combinant plusieurs technologies complémentaires."
+)
+
+tech1, tech2, tech3, tech4 = st.columns(4)
+
+with tech1:
+    with st.container(border=True):
+        st.markdown("### 🖥️ Streamlit")
+        st.caption("Frontend")
+        st.write("Interface utilisateur interactive.")
+
+with tech2:
+    with st.container(border=True):
+        st.markdown("### ⚙️ Flask")
+        st.caption("Backend")
+        st.write("API REST et traitement des requêtes.")
+
+with tech3:
+    with st.container(border=True):
+        st.markdown("### ☁️ Databricks")
+        st.caption("Big Data & Machine Learning")
+        st.write("Analyses et prédictions Serverless.")
+
+with tech4:
+    with st.container(border=True):
+        st.markdown("### 🗄️ MongoDB")
+        st.caption("Stockage des données")
+        st.write("Historisation des résultats.")
+        st.caption("Intégration à venir")

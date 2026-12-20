@@ -2,7 +2,8 @@ import streamlit as st
 import requests
 import os
 import pymongo
-import time
+import math
+from pathlib import Path
 from dotenv import load_dotenv
 
 # =====================================================
@@ -18,7 +19,7 @@ st.set_page_config(
 # =====================================================
 # VARIABLES D'ENVIRONNEMENT
 # =====================================================
-load_dotenv()
+load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 MONGODB_URI = os.getenv("MONGODB_URI")
 FLASK_API_URL = os.getenv("FLASK_API_URL")
 
@@ -69,129 +70,191 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 # =====================================================
-# FONCTIONS DE DONNÉES (FLASK & MONGODB)
+# DONNEES CLIENTS ET API
 # =====================================================
+API_TIMEOUT = (10, 720)
+AVATAR_URL = "https://www.w3schools.com/howto/img_avatar.png"
+
 
 def get_client_personal_data(client_id):
-    """Récupère les informations civiles du client via MongoDB"""
+    """Lit le profil MongoDB sans exposer les paramètres de connexion."""
+    if not MONGODB_URI:
+        raise RuntimeError("MONGODB_URI non configurée.")
     try:
-        mongo_client = pymongo.MongoClient(MONGODB_URI)
-        db = mongo_client["default_risk"] # Nom de votre DB dans MongoDB
-        client = db["users_data"].find_one({"SK_CURR_ID": int(client_id)}, {"_id": 0})
-        mongo_client.close()
-        return client
-    except Exception as e:
-        st.error(f"Erreur MongoDB : {e}")
-        return None
+        with pymongo.MongoClient(
+            MONGODB_URI, serverSelectionTimeoutMS=10000,
+            connectTimeoutMS=10000, socketTimeoutMS=15000
+        ) as mongo:
+            return mongo["default_risk"]["users_data"].find_one(
+                {"SK_CURR_ID": client_id}, {"_id": 0}
+            )
+    except pymongo.errors.PyMongoError as exc:
+        raise RuntimeError("MongoDB indisponible. Vérifiez la connexion.") from exc
+
 
 def predict_default_risk(client_id):
-    """Récupère la prédiction et les recommandations via app.py (Flask)"""
+    """Récupère la réponse complète de Flask (sans recalculer la catégorie)."""
+    if not FLASK_API_URL:
+        raise RuntimeError("FLASK_API_URL non configurée.")
     try:
         response = requests.get(
-            f"{FLASK_API_URL}/predict_default",
+            f"{FLASK_API_URL.rstrip('/')}/predict_default",
             params={"client_id": client_id},
-            timeout=300
+            timeout=API_TIMEOUT
         )
-        if response.status_code == 200:
-            data = response.json()
-            score = round(data["prediction"]["risk_score"] * 100, 1)
-            
-            # Catégorisation simplifiée pour l'affichage
-            if score >= 70: cat = "Élevé"
-            elif score >= 40: cat = "Moyen"
-            else: cat = "Faible"
-            
-            return {
-                "score": score,
-                "category": cat,
-                "decision": data["recommendation"]["decision"],
-                "actions": data["recommendation"].get("action_plan", []), # Récupéré de Flask
-                "factors": data.get("impact_factors", [])
-            }
-    except Exception as e:
-        st.error(f"Erreur API de prédiction : {e}")
-    return None
+    except requests.exceptions.Timeout as exc:
+        raise RuntimeError("Délai dépassé lors de la prédiction.") from exc
+    except requests.exceptions.RequestException as exc:
+        raise RuntimeError("Impossible de joindre Flask.") from exc
+
+    if response.status_code == 404:
+        raise RuntimeError("Client introuvable dans les données Databricks.")
+    if response.status_code != 200:
+        raise RuntimeError(f"Prédiction indisponible (HTTP {response.status_code}).")
+    try:
+        data = response.json()
+        score = data["prediction"]["risk_score"]
+        recommendation = data["recommendation"]
+        if (
+            data["client_id"] != client_id
+            or isinstance(score, bool)
+            or not isinstance(score, (int, float))
+            or not math.isfinite(score)
+            or not 0 <= score <= 1
+            or not isinstance(data["client_info"], dict)
+            or not isinstance(recommendation["risk_level"], str)
+            or not isinstance(recommendation["decision"], str)
+            or not isinstance(recommendation.get("action_plan", []), list)
+        ):
+            raise ValueError("Réponse incohérente")
+    except (ValueError, KeyError, TypeError) as exc:
+        raise RuntimeError("Réponse de prédiction invalide.") from exc
+    return data
+
+
+def format_anciennete(days):
+    """Conserve les valeurs sources, mais affiche une durée lisible."""
+    if isinstance(days, bool) or not isinstance(days, (int, float)):
+        return "Non renseignée"
+    if not math.isfinite(days) or days > 0:
+        return "Non renseignée"
+    return f"{abs(days) / 365.25:.1f} ans".replace(".", ",")
+
+
+def format_montant(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return "Non renseigné"
+    if not math.isfinite(value):
+        return "Non renseigné"
+    return f"{value:,.2f}".replace(",", " ").replace(".", ",")
+
 
 # =====================================================
-# PAGE CLIENT PREDICTION
+# INTERFACE STREAMLIT
 # =====================================================
-
-# Sidebar Spécifique
 st.sidebar.markdown('<div class="rb-logo-circle">RB</div>', unsafe_allow_html=True)
-st.sidebar.markdown("<h2 style='text-align:center; color:#1E4A8E; margin-top:0;'>Risk Banking</h2>", unsafe_allow_html=True)
+st.sidebar.markdown("<h2 style='text-align:center; color:#1E4A8E;'>Risk Banking</h2>", unsafe_allow_html=True)
 st.sidebar.markdown("---")
 
-client_id = st.sidebar.text_input("Saisir l'ID Client", placeholder="Ex: 114883")
-analyze_btn = st.sidebar.button("🚀 Analyser le risque", use_container_width=True, type="primary")
+with st.sidebar.form("prediction_form"):
+    client_input = st.text_input("Saisir l'ID client", placeholder="Ex : 120194")
+    analyze_btn = st.form_submit_button("🚀 Analyser le risque", type="primary", use_container_width=True)
 
-st.sidebar.markdown("---")
 with st.sidebar.expander("❓ Aide"):
-    st.write("L'analyse utilise les modèles Databricks pour prédire la probabilité de défaut.")
+    st.write("MongoDB fournit le profil de démonstration ; Flask et Databricks exécutent la prédiction.")
 
-# Logique d'affichage après clic
-if analyze_btn and client_id:
-    with st.spinner("⏳ Calcul du score et génération des recommandations..."):
-        p_data = get_client_personal_data(client_id)
-        prediction = predict_default_risk(client_id)
-        time.sleep(1) # Fluidité visuelle
-
-    if p_data and prediction:
-        st.title(f"🔮 Dossier : {p_data.get('FirstName', '')} {p_data.get('LastName', '')}")
-        
-        # Avatar et Bascule de vue
-        _, col_av, _ = st.columns([3,1,3])
-        with col_av:
-            img_url = p_data.get("PhotoURL", "https://www.w3schools.com/howto/img_avatar.png")
-            st.image(img_url, width=150)
-            
-            if 'current_view' not in st.session_state:
-                st.session_state.current_view = 'analyse'
-            
-            if st.button("🔄 Basculer Profil / Analyse", use_container_width=True):
-                st.session_state.current_view = 'profil' if st.session_state.current_view == 'analyse' else 'analyse'
-
-        view = st.session_state.get('current_view', 'analyse')
-
-        if view == 'analyse':
-            # --- VUE SCORE ---
-            st.subheader("📊 Score de Risque")
-            c1, c2, c3 = st.columns([1, 8, 2])
-            c1.caption("Faible")
-            c2.progress(int(prediction['score']))
-            c3.markdown(f"<h2 style='color:orange; margin:0;'>{prediction['score']}%</h2>", unsafe_allow_html=True)
-
-            st.markdown(f"""
-            <div class="rb-card" style="border-left: 5px solid #1E4A8E; color:black">
-                <h4 style="margin-top:0; color:black;">Recommandation Décisionnelle</h4>
-                <p><b>Décision :</b> {prediction['decision']}</p>
-                <span style="background:#4CAF50; color:white; padding:5px 15px; border-radius:15px; font-weight:bold;">
-                    Catégorie : {prediction['category']}
-                </span>
-            </div>
-            """, unsafe_allow_html=True)
-
-            # --- ACTIONS DYNAMIQUES DE APP.PY ---
-            st.subheader("🚀 Actions Stratégiques")
-            if prediction['actions']:
-                for i, action in enumerate(prediction['actions'], 1):
-                    st.markdown(f"""<div class="action-item"><b>{i}.</b> {action}</div>""", unsafe_allow_html=True)
-            else:
-                st.info("Aucune action spécifique recommandée.")
-
-        else:
-            # --- VUE PROFIL ---
-            st.subheader("👤 Détails du Client")
-            col_p1, col_p2 = st.columns(2)
-            with col_p1:
-                st.markdown(f'<p class="metric-label">Revenu Annuel</p><p class="metric-value">{p_data.get("AMT_INCOME_TOTAL", "N/A")} €</p>', unsafe_allow_html=True)
-            with col_p2:
-                st.markdown(f'<p class="metric-label">Ancienneté</p><p class="metric-value">{p_data.get("DAYS_EMPLOYED", "N/A")} jours</p>', unsafe_allow_html=True)
-
-            st.markdown("### 🔍 Facteurs d'Influence")
-            for f in prediction["factors"]:
-                color = "#e74c3c" if f["impact"] > 0 else "#2ecc71"
-                st.markdown(f"**{f['name']}** : <span style='color:{color}'>{f['impact']}%</span>", unsafe_allow_html=True)
+RESULT_KEY = "rb_prediction_result"
+if analyze_btn:
+    # Effacer le dossier précédent avant toute nouvelle demande.
+    st.session_state.pop(RESULT_KEY, None)
+    try:
+        client_id = int(client_input.strip())
+        if client_id <= 0:
+            raise ValueError
+    except ValueError:
+        st.error("Saisissez un identifiant client entier positif.")
     else:
-        st.error("❌ Erreur : ID introuvable ou API indisponible.")
-else:
-    st.info("💡 Saisissez un identifiant client dans la barre latérale pour commencer.")
+        try:
+            with st.spinner("⏳ Recherche du profil et calcul du score…"):
+                profile = get_client_personal_data(client_id)
+                if profile is None:
+                    raise RuntimeError("Client absent de MongoDB.")
+                prediction = predict_default_risk(client_id)
+            st.session_state[RESULT_KEY] = {
+                "profile": profile, "prediction": prediction
+            }
+        except RuntimeError as exc:
+            st.error(str(exc))
+
+result = st.session_state.get(RESULT_KEY)
+if result is None:
+    st.info("💡 Saisissez un identifiant client dans la barre latérale.")
+    st.stop()
+
+profile = result["profile"]
+data = result["prediction"]
+info = data["client_info"]
+prediction = data["prediction"]
+recommendation = data["recommendation"]
+metadata = data.get("metadata") or {}
+
+st.title(f"🔮 Dossier : {profile.get('FirstName', '')} {profile.get('LastName', '')}")
+st.caption(f"Identifiant client : {data['client_id']}")
+if profile.get("is_synthetic_profile") is True:
+    st.info("Identité fictive générée par Faker pour la démonstration. Les données financières proviennent de Databricks.")
+
+_, avatar_col, _ = st.columns([3, 1, 3])
+with avatar_col:
+    st.image(profile.get("PhotoURL") or AVATAR_URL, width=120)
+
+st.warning(metadata.get("disclaimer") or "Score non calibré et recommandation pédagogique. Ne constitue pas une décision réelle de crédit.")
+
+# Les onglets n'ont pas besoin de relancer le Job ML.
+analysis_tab, profile_tab = st.tabs(["📊 Analyse du risque", "👤 Profil client"])
+with analysis_tab:
+    score = prediction["risk_score"]
+    category = recommendation["risk_level"]
+    st.subheader("Score de risque")
+    c1, c2 = st.columns([3, 1])
+    c1.progress(float(score))
+    c2.metric("Score du modèle", f"{score:.1%}")
+    st.markdown(f"**Catégorie :** {category}")
+    st.markdown(f"**Recommandation pédagogique :** {recommendation['decision']}")
+    if recommendation.get("explanation"):
+        st.write(recommendation["explanation"])
+    if recommendation.get("alternative"):
+        st.write(recommendation["alternative"])
+    st.caption(f"Classe prédite : {prediction.get('predicted_default', 'Non disponible')}")
+    st.subheader("Actions recommandées")
+    for action in recommendation.get("action_plan", []):
+        st.write(f"• {action}")
+    if not recommendation.get("action_plan"):
+        st.info("Aucune action spécifique retournée.")
+    if metadata:
+        with st.expander("Informations sur la prédiction"):
+            for label, key in [
+                ("Modèle", "model_type"), ("Exécution", "execution_mode"),
+                ("Date", "analysis_date"), ("Heure", "analysis_time"),
+                ("Version", "version"), ("Source", "data_source")
+            ]:
+                if metadata.get(key):
+                    st.write(f"**{label} :** {metadata[key]}")
+
+with profile_tab:
+    st.subheader("Informations financières")
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Revenu annuel", format_montant(profile.get("AMT_INCOME_TOTAL")))
+    c2.metric("Ancienneté professionnelle", format_anciennete(profile.get("DAYS_EMPLOYED")))
+    c3.metric("Montant du crédit", format_montant(info.get("credit_amount")))
+    st.caption("Montants dans l'unité du jeu de données source (devise non confirmée).")
+    st.subheader("Informations du dossier")
+    fields = [
+        ("Âge", "age"), ("Nombre d'enfants", "children_count"),
+        ("Type de revenu", "income_type"), ("Niveau d'études", "education_type"),
+        ("Situation familiale", "family_status"), ("Logement", "housing_type"),
+    ]
+    for label, key in fields:
+        value = info.get(key)
+        st.write(f"**{label} :** {value if value is not None else 'Non renseigné'}")
+    st.subheader("Facteurs d'influence")
+    st.info("Le backend actuel ne fournit pas d'explications individuelles du modèle. Aucun facteur d'influence chiffré n'est inventé.")

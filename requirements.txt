@@ -1,0 +1,21 @@
+# Backend - API REST et communication Databricks
+Flask==3.1.3
+Flask-Caching==2.5.1
+requests==2.34.2
+python-dotenv==1.2.4
+
+# Traitement et visualisation des donnees
+pandas==3.1.1
+plotly==7.2.0
+
+# Frontend
+streamlit==1.67.0
+
+# Base de donnees MongoDB
+pymongo==4.20.2
+
+# Generation des identites synthetiques
+Faker==40.83.0
+
+# Monitoring Azure facultatif
+opencensus-ext-azure==1.1.15

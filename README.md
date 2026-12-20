@@ -1,97 +1,324 @@
-# Projet de scoring bancaire
-## Présentation du projet
+# CLOUD_BD - Risk Banking
 
-Ce projet a été réalisé dans le cadre du Master 2 Big Data et Intelligence Artificielle.  
-L’objectif principal est de concevoir une application de scoring bancaire capable d’estimer le risque de défaut d’un client à partir de données historiques, tout en proposant une interface claire permettant d’analyser et de comprendre les résultats.
+Analyse du risque de défaut de paiement et démonstration de prédictions individuelles. L'application associe un traitement distribué sur Databricks Serverless, une API Flask, une base MongoDB Atlas et une interface Streamlit.
 
-Le projet couvre l’ensemble de la chaîne de valeur, depuis le calcul des scores sur un environnement Big Data jusqu’à leur restitution via une interface utilisateur.
+> Le score du modèle n'est pas calibré. Les recommandations sont pédagogiques et ne constituent pas une décision réelle de crédit. Les noms et prénoms MongoDB sont fictifs et ne permettent pas d'identifier les personnes du jeu de données.
 
-## Objectifs
+## 1. Fonctionnalités
 
-L’application vise à :
-- prédire le risque de défaut d’un client à l’aide d’un modèle de machine learning,
-- analyser les principaux facteurs influençant ce risque,
-- exposer ces traitements via une API,
-- proposer une interface simple permettant de consulter les prédictions et les analyses.
+- Prédiction du risque de défaut pour un identifiant client existant.
+- Consultation d'un profil client de démonstration avec les données financières sources et une identité synthétique.
+- Huit types d'analyse statistique, filtres de crédit et de revenu, graphiques interactifs Plotly.
+- Exécution à la demande des Jobs Databricks via la Jobs API 2.2.
+- Validation des paramètres, gestion des erreurs, journalisation et cache des analyses graphiques.
+- Scripts reproductibles d'alimentation et de contrôle d'intégrité MongoDB.
+- Tests automatisés des routes Flask.
 
-## Architecture générale
+## 2. Architecture technique
 
-L’architecture repose sur une séparation claire des responsabilités.
-
-L’interface utilisateur est développée avec Streamlit. Elle permet à l’utilisateur de saisir un identifiant client, de consulter le score de risque et d’explorer différentes analyses globales.
-
-Le backend est assuré par une API Flask. Cette API centralise la logique applicative, gère les appels vers Databricks et renvoie les résultats sous un format exploitable par l’IHM.
-
-Les calculs, le prétraitement des données et l’exécution du modèle de machine learning sont réalisés sur Databricks, en s’appuyant sur Spark et Spark MLlib.
-
-## Organisation du projet
-
-Le projet est structuré de manière à isoler clairement chaque composant :
-- backend : qui contient app.py et requirements.txt. API Flask servant de middleware entre l’IHM et Databricks 
-- frontend : qui contient le dossier pages et le fichier accueil.py 
-- accueil.py : point d’entrée de l’interface Streamlit et gestion de la navigation  
-- pages/1_client_prediction.py : page Streamlit dédiée à la prédiction individuelle d’un client  
-- pages/2_data_analysis.py : page Streamlit dédiée à l’analyse globale et aux visualisations  
-- .env : variables d’environnement (non versionné)  
-
-Cette organisation facilite la maintenance, l’évolution du projet et le déploiement.
-
-## Variables d’environnement
-
-Les paramètres sensibles (URL de l’API, identifiants Databricks, tokens) sont stockés dans un fichier .env  
-Ce fichier est chargé au démarrage de l’application et permet de séparer la configuration du code source.
-
-Le fichier .env n’est volontairement pas inclus dans le dépôt GitHub.
-
-## API Flask
-
-L’API Flask joue le rôle de couche intermédiaire.  
-Elle expose notamment :
-- un endpoint de prédiction du risque de défaut pour un client donné,
-- un endpoint de génération d’analyses et de visualisations,
-- un endpoint de supervision permettant de vérifier l’état du service.
-
-L’API communique avec Databricks via l’API REST et gère également la mise en cache et les logs applicatifs.
-
-## Interface Streamlit
-
-L’interface utilisateur est construite avec Streamlit.  
-Elle se compose de deux pages principales :
-- une page de prédiction client permettant d’obtenir un score et une recommandation,
-- une page d’analyse globale proposant des visualisations interactives.
-
-La navigation est centralisée dans un fichier unique afin d’éviter toute duplication de logique entre les pages.
-
-## Modèle de machine learning
-
-Le modèle utilisé est une régression logistique entraînée sur des données historiques de clients.  
-Le modèle est déployé sur Databricks et utilisé uniquement en phase d’inférence dans l’application.
-
-Les résultats fournis incluent :
-- un score de risque,
-- une classe de décision,
-- des recommandations métier associées.
-
-## Lancement du projet
-
-Pour exécuter le projet en local :
-
-1. Lancer l’API Flask :
-```bash
-python app.py
+```mermaid
+flowchart TD
+    U["Utilisateur"] --> S["Streamlit"]
+    S --> M["MongoDB Atlas"]
+    S --> F["API REST Flask"]
+    F --> J["Databricks Jobs API 2.2"]
+    J --> D["CLOUD_BD_DataViz"]
+    J --> P["CLOUD_BD_Prediction"]
+    D --> V["Unity Catalog : donnees"]
+    P --> V
+    P --> ML["Modeles Spark ML"]
+    V -. "Export CSV" .-> G["Python + Faker"]
+    G --> M
 ```
 
-2. Lancer l’interface Streamlit :
-```bash
-python -m streamlit run streamlit_app.py
+| Composant | Responsabilité |
+|---|---|
+| Streamlit | Interface multipage : accueil, prédiction individuelle et analyse globale |
+| Flask | API REST, orchestration des Jobs, validation et formatage des réponses |
+| Databricks Serverless | Calculs distribués, statistiques et inférence ML |
+| Unity Catalog | Stockage des données et des modèles Spark |
+| MongoDB Atlas | Documents clients consultés par identifiant |
+| Faker | Génération d'identités synthétiques reproductibles |
+| Plotly | Visualisation des résultats agrégés |
+
+La prédiction ne repose pas sur les noms ou les prénoms générés par Faker. Le modèle utilise les données de crédit disponibles dans Databricks.
+
+## 3. Organisation du dépôt
+
+```text
+CLOUD_BD/
+├── backend/
+│   └── app.py
+├── frontend/
+│   ├── accueil.py
+│   └── pages/
+│       ├── 1_client_prediction.py
+│       └── 2_data_analysis.py
+├── model/
+│   ├── DataViz_Serverless.ipynb
+│   ├── Integration_Databricks_SOLUTIONS.ipynb
+│   ├── ML_SOLUTIONS.ipynb
+│   ├── Prediction_Serverless.ipynb
+│   ├── TP1_EDA_SOLUTIONS.ipynb
+│   └── TP2_ML_SOLUTIONS.ipynb
+├── data/                          # Données locales, non versionnées
+├── scripts/
+│   └── test_mongodb_connection.py
+├── tests/
+│   └── test_app.py
+├── .streamlit/
+│   └── config.toml
+├── .env.example
+├── .gitignore
+├── populate_mongodb.py
+├── validate_mongodb.py
+├── requirements.txt
+├── requirements-dev.txt
+└── README.md
 ```
 
-L’application est alors accessible via le navigateur.
+## 4. Prérequis et installation locale
 
+Environnement utilisé pour les validations : Windows, PowerShell et Python 3.13.14. Un workspace Databricks avec accès Serverless et un cluster MongoDB Atlas accessibles sont nécessaires aux fonctionnalités réelles.
 
-## Conclusion
+Depuis la racine du dépôt :
 
-Ce projet illustre la mise en œuvre concrète d’une application de scoring bancaire en environnement Big Data et Cloud.  
-Il met l’accent sur la structuration, la séparation des responsabilités et l’intégration de plusieurs technologies (Streamlit, Flask, Databricks, Spark).
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
 
-Il constitue une base solide pouvant être enrichie par des modèles plus avancés, des mécanismes d’explicabilité ou une industrialisation plus poussée.
+Pour exécuter les tests automatisés et mesurer leur couverture, installer aussi les dépendances de développement :
+
+```powershell
+python -m pip install -r requirements-dev.txt
+python -m pip check
+```
+
+### Variables d'environnement
+
+Créer une configuration locale à partir du modèle si elle n'existe pas encore :
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Renseigner les variables dans le fichier local, sans communiquer leurs valeurs confidentielles :
+
+| Variable | Description |
+|---|---|
+| DATABRICKS_INSTANCE | URL HTTPS du workspace Databricks |
+| DATABRICKS_TOKEN | Jeton d'accès autorisé pour les Jobs |
+| DATAVIZ_JOB_ID | Identifiant du Job d'analyse |
+| ML_JOB_ID | Identifiant du Job de prédiction |
+| MONGODB_URI | URI de connexion MongoDB Atlas |
+| FLASK_API_URL | URL locale du backend, par exemple http://127.0.0.1:5000 |
+| CONNECTION_STRING | Chaîne de monitoring Azure, facultative |
+
+En l'absence de monitoring Azure, une journalisation locale est utilisée. Autoriser l'adresse IP de développement dans MongoDB Atlas et utiliser un compte ayant les droits nécessaires sur la collection du projet.
+
+Ne pas publier le fichier .env, les secrets Streamlit, les jetons ou les données sources. Les notebooks doivent également être nettoyés de leurs secrets, y compris les sorties qui pourraient en contenir. Révoquer tout jeton déjà exposé.
+
+## 5. Configuration Databricks
+
+### Ressources Unity Catalog
+
+Les chemins utilisés par la configuration validée sont :
+
+```text
+/Volumes/workspace/cloud_bd/data/application_train.csv
+/Volumes/workspace/cloud_bd/data/test.csv
+/Volumes/workspace/cloud_bd/models/preprocessor.spark
+/Volumes/workspace/cloud_bd/models/model.spark
+```
+
+Les données ne sont pas incluses dans le dépôt. Se procurer les jeux de données Home Credit autorisés à l'usage dans le projet et les déposer aux emplacements attendus. Le fichier test.csv employé dans ce projet correspond à un sous-ensemble de 1 000 enregistrements ; il ne s'agit pas nécessairement du fichier de test officiel du jeu de données.
+
+L'entraînement utilise les données disponibles dans application_train.csv. Le préprocesseur et le modèle de régression logistique Spark sont sauvegardés dans le volume de modèles. Si ces ressources ne sont plus disponibles, reprendre le notebook TP2_ML_SOLUTIONS pour les reconstruire avant de lancer les prédictions.
+
+### Jobs Serverless
+
+Importer les notebooks nécessaires dans le workspace, puis configurer deux Jobs à une tâche chacun et renseigner leurs identifiants dans .env.
+
+| Job | Notebook | Tâche |
+|---|---|---|
+| CLOUD_BD_DataViz | DataViz_Serverless | dataviz_task |
+| CLOUD_BD_Prediction | Prediction_Serverless | prediction_task |
+
+Paramètres de DataViz : analysis_type, min_credit, max_credit, min_income. Paramètre de prédiction : client_id.
+
+Le backend déclenche le Job, suit son état, récupère le résultat JSON de la tâche terminée, puis construit une réponse HTTP. Le Job doit conserver le contrat de sortie attendu par Flask. Le notebook Integration_Databricks_SOLUTIONS permet de tester indépendamment cette communication.
+
+## 6. Initialisation MongoDB
+
+La base utilisée est **default_risk**, collection **users_data**. Les identifiants Databricks sont associés au champ unique SK_CURR_ID.
+
+### 6.1. Export des données sources
+
+Dans un notebook Databricks Python, produire un CSV contenant uniquement les trois champs nécessaires à la reconstruction des profils :
+
+```python
+source = "/Volumes/workspace/cloud_bd/data/test.csv"
+destination = "/Volumes/workspace/cloud_bd/data/mongodb_clients_source.csv"
+
+df = spark.read.option("header", True).option("inferSchema", True).csv(source)
+export = (
+    df.select("SK_ID_CURR", "AMT_INCOME_TOTAL", "DAYS_EMPLOYED")
+      .withColumnRenamed("SK_ID_CURR", "SK_CURR_ID")
+      .orderBy("SK_CURR_ID")
+)
+export.toPandas().to_csv(destination, index=False, encoding="utf-8")
+```
+
+Cette exportation Pandas est adaptée au petit sous-ensemble de 1 000 lignes utilisé ici. Télécharger le CSV depuis le volume Unity Catalog et le placer à l'emplacement local data/mongodb_clients_source.csv.
+
+### 6.2. Génération et insertion des profils
+
+Tester d'abord la génération sans écrire dans MongoDB :
+
+```powershell
+python .\populate_mongodb.py
+```
+
+Si le résultat est conforme, exécuter l'alimentation :
+
+```powershell
+python .\populate_mongodb.py --apply
+```
+
+Le script valide les données sources, génère les noms et prénoms avec Faker fr_FR en utilisant l'identifiant comme graine, puis crée un index unique et effectue des upserts groupés. Les valeurs financières brutes sont conservées.
+
+Attention : le mode --apply écrit dans MongoDB et peut actualiser les champs d'un profil déjà présent. Utiliser uniquement la collection de démonstration prévue pour ce projet.
+
+### 6.3. Vérification des données
+
+```powershell
+python .\validate_mongodb.py
+```
+
+Le contrôle réalisé dans l'environnement du projet a confirmé :
+
+| Indicateur | Résultat |
+|---|---:|
+| Clients sources | 1 000 |
+| Documents MongoDB | 1 000 |
+| Identifiants uniques | 1 000 |
+| Identifiants manquants ou supplémentaires | 0 |
+| Doublons | 0 |
+| Erreurs de revenus ou d'ancienneté | 0 |
+| Profils invalides selon le script | 0 |
+| Index unique | Actif |
+| Anciennetés codées 365243 | 174 |
+
+Le champ is_synthetic_profile indique que l'identité est fictive. Les données financières et l'identifiant proviennent du jeu de données source. L'interface affiche la valeur particulière 365243 comme ancienneté non renseignée plutôt que comme une durée réelle.
+
+## 7. Backend Flask
+
+Le backend assure la communication entre Streamlit et Databricks Serverless. Il valide les paramètres, orchestre les exécutions, formate les prédictions et crée des graphiques Plotly. Les analyses graphiques réussies bénéficient d'un cache en mémoire (10 minutes pour la route DataViz).
+
+### Routes API
+
+| Route | Méthode | Description |
+|---|---|---|
+| /health | GET | Vérification de la disponibilité du backend Flask |
+| /get_dataviz | GET | Génération d'une analyse graphique au format HTML |
+| /predict_default | GET | Prédiction individuelle au format JSON |
+| /feedback | POST | Enregistrement des retours utilisateurs dans les logs |
+
+Exemples de requêtes locales, après démarrage du serveur :
+
+```powershell
+Invoke-RestMethod -Uri "http://127.0.0.1:5000/health"
+Invoke-RestMethod -Uri "http://127.0.0.1:5000/predict_default?client_id=120194"
+```
+
+La route health confirme la disponibilité HTTP de Flask, pas celle des services distants. La route de prédiction peut lancer un calcul Serverless ; le temps de réponse dépend du Job et son utilisation peut être facturée.
+
+## 8. Lancement de l'application
+
+Ouvrir deux terminaux PowerShell dans la racine du dépôt et activer l'environnement virtuel dans chacun si nécessaire.
+
+Terminal 1 — backend :
+
+```powershell
+python .\backend\app.py
+```
+
+Le serveur écoute sur http://127.0.0.1:5000.
+
+Terminal 2 — frontend :
+
+```powershell
+python -m streamlit run .\frontend\accueil.py
+```
+
+Ouvrir http://localhost:8501.
+
+### Exemple de démonstration
+
+Dans la page Prédiction client, saisir l'identifiant puis cliquer sur Analyser le risque. Le résultat reste disponible pendant la consultation des onglets d'analyse et de profil dans la session Streamlit.
+
+| Identifiant | Nom fictif (Faker 40.83.0) | Score observé | Classe prédite |
+|---|---|---:|---:|
+| 120194 | Tristan Ferrand | 31,73 % | 0 |
+| 119759 | Jérôme Aubert | 17,32 % | 0 |
+
+Les chiffres correspondent à la version testée du modèle. La classe 0 ne garantit pas l'absence de défaut. Les catégories faibles, moyennes et élevées utilisent les seuils pédagogiques du backend de 40 % et 70 %.
+
+Dans la page Analyse de données, sélectionner une thématique, renseigner les filtres et générer l'analyse. Le titre du graphique retourné par Databricks fait foi. Les intitulés de certaines thématiques du menu restent à harmoniser. Les KPI globaux ne sont pas reconstitués à partir des seuls points du graphique.
+
+## 9. Tests et résultats
+
+### Tests automatisés
+
+Les tests utilisent Pytest et simulent les réponses de Databricks pour valider les routes Flask sans exécuter les Jobs cloud.
+
+```powershell
+python -m pytest .\tests\test_app.py -v
+```
+
+Mesure de couverture :
+
+```powershell
+python -m pytest .\tests\test_app.py --cov=backend.app --cov-report=term-missing
+```
+
+| Indicateur | Résultat de référence |
+|---|---:|
+| Tests exécutés | 21 |
+| Tests réussis | 21 |
+| Tests échoués | 0 |
+| Taux de réussite | 100 % |
+| Durée du dernier passage communiqué | 17,34 s |
+| Couverture rapportée dans le README précédent | 52 % |
+
+La couverture de 52 % est une mesure historique, non recalculée lors de la finalisation de ce document. Ces tests couvrent notamment les paramètres invalides, les réponses incomplètes, les erreurs internes et la génération de graphiques.
+
+### Tests réels du backend
+
+Une série de cinq vérifications a été exécutée le 20 décembre 2026 :
+
+| Scénario | Résultat observé |
+|---|---|
+| GET /health | Statut healthy |
+| Prédiction 120194 | HTTP 200, score de 31,73 % |
+| Prédiction 119759 | HTTP 200, score de 17,32 % |
+| Client absent (-1) | HTTP 404, CLIENT_NOT_FOUND |
+| Analyse DataViz | HTTP 200, HTML contenant un graphique Plotly |
+
+Le contrôle d'intégrité MongoDB est également réussi. Les captures de l'application ont confirmé l'affichage du dossier client 119759 et d'un graphique DataViz. Le README initial mentionnait des tests manuels des huit analyses ; une harmonisation complète des libellés des thématiques n'a pas été vérifiée lors de cette finalisation.
+
+## 10. Limites et perspectives
+
+- Application locale de démonstration, non conçue pour la production bancaire.
+- Cache en mémoire et serveur Flask local ; aucun déploiement distribué du frontend/backend n'est requis pour la démonstration.
+- Score non calibré : le pourcentage ne doit pas être interprété comme une probabilité validée de défaut.
+- Recommandations indicatives, sans décision automatique d'octroi de crédit.
+- Absence d'explications individuelles chiffrées du modèle dans le contrat API actuel.
+- Unité monétaire du jeu de données non confirmée.
+- Les identités Faker sont fictives ; elles ne reconstituent pas l'identité réelle des clients.
+- Les données et modèles résidant dans Unity Catalog et les accès MongoDB restent nécessaires à une exécution réelle.
+- Temps d'exécution variable des Jobs Serverless ; les tests automatisés ne remplacent pas les tests d'intégration cloud.
+
+Perspectives possibles : exposer des KPI agrégés fiables sous forme JSON, harmoniser les huit thématiques, ajouter une méthode d'explicabilité du modèle et étendre les tests aux traitements distants.

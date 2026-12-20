@@ -1,0 +1,8 @@
+# Dépendances principales du projet
+-r requirements.txt
+
+# Tests automatisés
+pytest==9.2.0
+
+# Couverture des tests
+pytest-cov==7.1.0

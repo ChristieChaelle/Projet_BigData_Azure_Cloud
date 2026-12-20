@@ -1,0 +1,9 @@
+# Configuration graphique de l'application Risk Banking
+
+[theme]
+base = "light"
+primaryColor = "#1E4A8E"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F0F4FA"
+textColor = "#1F2A44"
+font = "sans serif"
